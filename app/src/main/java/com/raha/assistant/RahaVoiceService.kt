@@ -26,14 +26,27 @@ class RahaVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitList
     private lateinit var processor: CommandProcessor
     private var isAwake = false
     private var isSpeaking = false
+    private var isRinging = false
 
     companion object {
         var onLogUpdate: ((String) -> Unit)? = null
+        var onIncomingCall: ((String, String) -> Unit)? = null
+        var onCallEnded: (() -> Unit)? = null
     }
 
     override fun onCreate() {
         super.onCreate()
         processor = CommandProcessor(this) { msg -> speak(msg) }
+
+        onIncomingCall = { name, _ ->
+            isRinging = true
+            isAwake = true
+            speak("تماس از طرف $name. جواب بدهم یا رد کنم؟")
+        }
+        onCallEnded = {
+            isRinging = false
+            isAwake = false
+        }
 
         val chId = "RahaVoiceChannel"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -49,7 +62,7 @@ class RahaVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitList
         wakeLock = (getSystemService(Context.POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Raha::WakeLock").apply { acquire() }
 
-        tts = TextToSpeech(this, this)
+        initBestTts()
         onLogUpdate?.invoke("در حال بارگذاری مدل صوتی فارسی...")
 
         Thread {
@@ -77,6 +90,21 @@ class RahaVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitList
             }
         }.start()
     }
+
+    private fun initBestTts() {
+        val tempTts = TextToSpeech(this, null)
+        val engines = tempTts.engines
+        val rhvoice = engines.firstOrNull { it.name.contains("rhvoice", true) }
+        val google = engines.firstOrNull { it.name.contains("google", true) }
+        tempTts.shutdown()
+
+        tts = when {
+            rhvoice != null -> TextToSpeech(this, this, rhvoice.name)
+            google != null -> TextToSpeech(this, this, google.name)
+            else -> TextToSpeech(this, this)
+        }
+    }
+
     private fun copyAssetFolder(assetPath: String, destDir: File) {
         val files = assets.list(assetPath) ?: return
         if (files.isEmpty()) {
@@ -93,12 +121,15 @@ class RahaVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitList
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
-            val res = tts?.setLanguage(Locale("fa", "IR")); if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) tts?.setLanguage(Locale("fa"))
-            tts?.setPitch(1.18f)
+            val res = tts?.setLanguage(Locale("fa", "IR"))
+            if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                tts?.setLanguage(Locale("fa"))
+            }
+            tts?.setPitch(1.12f)
             tts?.setSpeechRate(0.95f)
             try {
                 val femaleVoice = tts?.voices?.firstOrNull {
-                    it.locale.language == "fa" && (it.name.contains("female", true) || it.name.contains("f0", true) || it.name.contains("woman", true))
+                    it.locale.language == "fa" && (it.name.contains("farzaneh", true) || it.name.contains("female", true) || it.name.contains("f2", true))
                 }
                 if (femaleVoice != null) tts?.voice = femaleVoice
             } catch (e: Exception) {}
@@ -161,6 +192,7 @@ class RahaVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitList
                 if (cmd.isNotEmpty()) {
                     processor.process(cmd)
                     isAwake = false
+                    isRinging = false
                 }
             }
         }
@@ -172,6 +204,8 @@ class RahaVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitList
     override fun onBind(i: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        onIncomingCall = null
+        onCallEnded = null
         speechService?.stop(); speechService?.shutdown()
         tts?.stop(); tts?.shutdown()
         if (wakeLock?.isHeld == true) wakeLock?.release()
