@@ -93,7 +93,7 @@ class RahaVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitList
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
-            tts?.setLanguage(Locale("fa", "IR"))
+            val res = tts?.setLanguage(Locale("fa", "IR")); if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) tts?.setLanguage(Locale("fa"))
             tts?.setPitch(1.18f)
             tts?.setSpeechRate(0.95f)
             try {
