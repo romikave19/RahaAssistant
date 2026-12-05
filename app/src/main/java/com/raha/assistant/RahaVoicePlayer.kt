@@ -48,7 +48,7 @@ class RahaVoicePlayer(private val context: Context) {
                 setOnCompletionListener { playNext() }
                 setOnErrorListener { _, _, _ -> playNext(); true }
                 start()
-            } ?: run { playNext() }
+            }; if (mediaPlayer == null) playNext()
         } catch (e: Exception) {
             playNext()
         }
