@@ -78,10 +78,9 @@ class RahaVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitList
         }.start()
     }
     private fun copyAssetFolder(assetPath: String, destDir: File) {
-        if (!destDir.exists()) destDir.mkdirs()
         val files = assets.list(assetPath) ?: return
         if (files.isEmpty()) {
-            assets.open(assetPath).use { input ->
+            destDir.parentFile?.mkdirs(); assets.open(assetPath).use { input ->
                 FileOutputStream(destDir).use { output -> input.copyTo(output) }
             }
         } else {
