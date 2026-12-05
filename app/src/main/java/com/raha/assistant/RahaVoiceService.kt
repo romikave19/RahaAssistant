@@ -3,6 +3,8 @@ package com.raha.assistant
 import android.app.*
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.*
 import android.speech.tts.TextToSpeech
 import androidx.core.app.NotificationCompat
@@ -20,9 +22,16 @@ class RahaVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitList
     private lateinit var processor: CommandProcessor
     private var isAwake = false
 
+    companion object {
+        var onLogUpdate: ((String) -> Unit)? = null
+        var isRunning = false
+    }
+
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
         processor = CommandProcessor(this) { msg -> speak(msg) }
+
         val chId = "RahaVoiceChannel"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             getSystemService(NotificationManager::class.java).createNotificationChannel(
@@ -31,46 +40,86 @@ class RahaVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitList
         }
         startForeground(1, NotificationCompat.Builder(this, chId)
             .setContentTitle("دستیار صوتی رها فعال است")
-            .setContentText("در حال گوش دادن به «رها»...")
+            .setContentText("در حال گوش دادن...")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now).build())
 
         wakeLock = (getSystemService(Context.POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Raha::WakeLock").apply { acquire() }
 
         tts = TextToSpeech(this, this)
+        onLogUpdate?.invoke("در حال استخراج مدل صوتی فارسی (چند ثانیه صبر کنید)...")
+
         StorageService.unpack(this, "model-fa", "model", { m ->
             model = m
-            speechService = SpeechService(Recognizer(m, 16000.0f), 16000.0f).apply { startListening(this@RahaVoiceService) }
-        }, {})
+            try {
+                speechService = SpeechService(Recognizer(m, 16000.0f), 16000.0f)
+                speechService?.startListening(this@RahaVoiceService)
+                onLogUpdate?.invoke("✅ مدل آماده است! میکروفون گوش می‌دهد.\nبگویید: «رها»")
+            } catch (e: Exception) {
+                onLogUpdate?.invoke("❌ خطای میکروفون: ${e.message}")
+            }
+        }, { e ->
+            onLogUpdate?.invoke("❌ خطا در بارگذاری مدل: ${e.message}")
+        })
     }
 
-    override fun onInit(status: Int) { if (status == TextToSpeech.SUCCESS) tts?.setLanguage(Locale("fa", "IR")) }
-    private fun speak(text: String) { tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "RAHA") }
+    override fun onInit(status: Int) {
+        if (status == TextToSpeech.SUCCESS) {
+            val res = tts?.setLanguage(Locale("fa", "IR"))
+            if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                onLogUpdate?.invoke("⚠️ موتور صدای فارسی (TTS) روی گوشی نصب نیست، فقط بوق و اجرا فعال است.")
+            }
+        }
+    }
+
+    private fun beep() {
+        try {
+            ToneGenerator(AudioManager.STREAM_ALARM, 100).startTone(ToneGenerator.TONE_PROP_BEEP, 200)
+        } catch (e: Exception) {}
+    }
+
+    private fun speak(text: String) {
+        onLogUpdate?.invoke("🤖 رها: $text")
+        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "RAHA")
+    }
 
     override fun onPartialResult(h: String?) {
         val text = h?.let { JSONObject(it).optString("partial", "") } ?: ""
-        if (!isAwake && text.contains("رها")) { isAwake = true; speak("بله، در خدمتم") }
+        if (text.isNotEmpty()) {
+            onLogUpdate?.invoke("🎙️ در حال شنیدن: $text")
+            if (!isAwake && text.contains("رها")) {
+                isAwake = true
+                beep()
+                speak("بله، در خدمتم")
+            }
+        }
     }
 
     override fun onResult(h: String?) {
         val text = h?.let { JSONObject(it).optString("text", "") } ?: ""
         if (text.isNotEmpty()) {
+            onLogUpdate?.invoke("📝 متن کامل: $text")
             if (!isAwake && text.contains("رها")) {
+                beep()
                 val cmd = text.substringAfter("رها").trim()
-                if (cmd.isNotEmpty()) processor.process(cmd) else speak("بله، در خدمتم")
+                if (cmd.isNotEmpty()) processor.process(cmd) else { isAwake = true; speak("بله، در خدمتم") }
             } else if (isAwake) {
                 val cmd = text.replace("رها", "").trim()
-                if (cmd.isNotEmpty()) { processor.process(cmd); isAwake = false }
+                if (cmd.isNotEmpty()) {
+                    processor.process(cmd)
+                    isAwake = false
+                }
             }
         }
     }
 
     override fun onFinalResult(h: String?) {}
-    override fun onError(e: Exception?) {}
+    override fun onError(e: Exception?) { onLogUpdate?.invoke("⚠️ خطا: ${e?.message}") }
     override fun onTimeout() {}
     override fun onBind(i: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        isRunning = false
         speechService?.stop(); speechService?.shutdown()
         tts?.stop(); tts?.shutdown()
         if (wakeLock?.isHeld == true) wakeLock?.release()

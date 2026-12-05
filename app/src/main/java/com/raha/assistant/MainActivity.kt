@@ -25,6 +25,11 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         tvStatus = findViewById(R.id.tvStatus)
         btnToggle = findViewById(R.id.btnToggle)
+
+        RahaVoiceService.onLogUpdate = { msg ->
+            runOnUiThread { tvStatus.text = msg }
+        }
+
         checkPermissions()
         requestIgnoreBatteryOptimization()
 
@@ -32,17 +37,24 @@ class MainActivity : AppCompatActivity() {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                 val intent = Intent(this, RahaVoiceService::class.java)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
-                tvStatus.text = "وضعیت: رها فعال است و گوش می‌دهد...\nبگویید: «رها»"
-                Toast.makeText(this, "سرویس رها فعال شد", Toast.LENGTH_SHORT).show()
+                tvStatus.text = "در حال راه‌اندازی سرویس..."
             } else {
                 checkPermissions()
+                Toast.makeText(this, "لطفاً ابتدا مجوز میکروفون را تایید کنید", Toast.LENGTH_LONG).show()
             }
         }
     }
 
     private fun checkPermissions() {
-        val perms = mutableListOf(Manifest.permission.RECORD_AUDIO)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) perms.add(Manifest.permission.POST_NOTIFICATIONS)
+        val perms = mutableListOf(
+            Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.CAMERA,
+            Manifest.permission.READ_CALENDAR,
+            Manifest.permission.WRITE_CALENDAR
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            perms.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
         ActivityCompat.requestPermissions(this, perms.toTypedArray(), 101)
     }
 
