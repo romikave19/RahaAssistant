@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.*
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.core.app.NotificationCompat
 import org.json.JSONObject
 import org.vosk.Model
@@ -24,15 +25,14 @@ class RahaVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitList
     private var wakeLock: PowerManager.WakeLock? = null
     private lateinit var processor: CommandProcessor
     private var isAwake = false
+    private var isSpeaking = false
 
     companion object {
         var onLogUpdate: ((String) -> Unit)? = null
-        var isRunning = false
     }
 
     override fun onCreate() {
         super.onCreate()
-        isRunning = true
         processor = CommandProcessor(this) { msg -> speak(msg) }
 
         val chId = "RahaVoiceChannel"
@@ -50,7 +50,7 @@ class RahaVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitList
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Raha::WakeLock").apply { acquire() }
 
         tts = TextToSpeech(this, this)
-        onLogUpdate?.invoke("در حال استخراج مدل صوتی فارسی...")
+        onLogUpdate?.invoke("در حال بارگذاری مدل صوتی فارسی...")
 
         Thread {
             try {
@@ -64,7 +64,7 @@ class RahaVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitList
                     try {
                         speechService = SpeechService(Recognizer(m, 16000.0f), 16000.0f)
                         speechService?.startListening(this@RahaVoiceService)
-                        onLogUpdate?.invoke("✅ مدل آماده است! بگویید: «رها»")
+                        onLogUpdate?.invoke("✅ رها آماده است! بگویید: «رها»")
                         beep()
                     } catch (e: Exception) {
                         onLogUpdate?.invoke("❌ خطای میکروفون: ${e.message}")
@@ -80,7 +80,8 @@ class RahaVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitList
     private fun copyAssetFolder(assetPath: String, destDir: File) {
         val files = assets.list(assetPath) ?: return
         if (files.isEmpty()) {
-            destDir.parentFile?.mkdirs(); assets.open(assetPath).use { input ->
+            destDir.parentFile?.mkdirs()
+            assets.open(assetPath).use { input ->
                 FileOutputStream(destDir).use { output -> input.copyTo(output) }
             }
         } else {
@@ -91,38 +92,70 @@ class RahaVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitList
     }
 
     override fun onInit(status: Int) {
-        if (status == TextToSpeech.SUCCESS) { tts?.setLanguage(Locale("fa", "IR")) }
+        if (status == TextToSpeech.SUCCESS) {
+            tts?.setLanguage(Locale("fa", "IR"))
+            tts?.setPitch(1.18f)
+            tts?.setSpeechRate(0.95f)
+            try {
+                val femaleVoice = tts?.voices?.firstOrNull {
+                    it.locale.language == "fa" && (it.name.contains("female", true) || it.name.contains("f0", true) || it.name.contains("woman", true))
+                }
+                if (femaleVoice != null) tts?.voice = femaleVoice
+            } catch (e: Exception) {}
+
+            tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {
+                    isSpeaking = true
+                    Handler(Looper.getMainLooper()).post { speechService?.setPause(true) }
+                }
+                override fun onDone(utteranceId: String?) {
+                    Handler(Looper.getMainLooper()).postDelayed({
+                        isSpeaking = false
+                        speechService?.setPause(false)
+                    }, 350)
+                }
+                override fun onError(utteranceId: String?) {
+                    isSpeaking = false
+                    Handler(Looper.getMainLooper()).post { speechService?.setPause(false) }
+                }
+            })
+        }
     }
 
     private fun beep() {
-        try { ToneGenerator(AudioManager.STREAM_ALARM, 100).startTone(ToneGenerator.TONE_PROP_BEEP, 200) } catch (e: Exception) {}
+        try { ToneGenerator(AudioManager.STREAM_ALARM, 100).startTone(ToneGenerator.TONE_PROP_BEEP, 180) } catch (e: Exception) {}
     }
 
     private fun speak(text: String) {
-        onLogUpdate?.invoke("🤖 رها: $text")
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "RAHA")
+        onLogUpdate?.invoke("👩🏻‍💼 رها: $text")
+        isSpeaking = true
+        speechService?.setPause(true)
+        val params = Bundle().apply { putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, "RAHA_MSG") }
+        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, "RAHA_MSG")
     }
 
     override fun onPartialResult(h: String?) {
+        if (isSpeaking) return
         val text = h?.let { JSONObject(it).optString("partial", "") } ?: ""
         if (text.isNotEmpty()) {
             onLogUpdate?.invoke("🎙️ در حال شنیدن: $text")
             if (!isAwake && text.contains("رها")) {
                 isAwake = true
                 beep()
-                speak("بله، در خدمتم")
+                speak("جانم")
             }
         }
     }
 
     override fun onResult(h: String?) {
+        if (isSpeaking) return
         val text = h?.let { JSONObject(it).optString("text", "") } ?: ""
         if (text.isNotEmpty()) {
-            onLogUpdate?.invoke("📝 متن کامل: $text")
+            onLogUpdate?.invoke("📝 فرمان دریافتی: $text")
             if (!isAwake && text.contains("رها")) {
                 beep()
                 val cmd = text.substringAfter("رها").trim()
-                if (cmd.isNotEmpty()) processor.process(cmd) else { isAwake = true; speak("بله، در خدمتم") }
+                if (cmd.isNotEmpty()) processor.process(cmd) else { isAwake = true; speak("جانم") }
             } else if (isAwake) {
                 val cmd = text.replace("رها", "").trim()
                 if (cmd.isNotEmpty()) {
@@ -134,12 +167,11 @@ class RahaVoiceService : Service(), RecognitionListener, TextToSpeech.OnInitList
     }
 
     override fun onFinalResult(h: String?) {}
-    override fun onError(e: Exception?) { onLogUpdate?.invoke("⚠️ خطا: ${e?.message}") }
+    override fun onError(e: Exception?) {}
     override fun onTimeout() {}
     override fun onBind(i: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        isRunning = false
         speechService?.stop(); speechService?.shutdown()
         tts?.stop(); tts?.shutdown()
         if (wakeLock?.isHeld == true) wakeLock?.release()
