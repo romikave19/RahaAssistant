@@ -21,6 +21,44 @@ jobs:
           unzip -q vosk-model-small-fa-0.42.zip
           mv vosk-model-small-fa-0.42 app/src/main/assets/model-fa
           rm vosk-model-small-fa-0.42.zip
+      - name: Generate Natural Female Persian Voice Assets
+        run: |
+          pip install -q edge-tts
+          mkdir -p app/src/main/res/raw
+          python3 -c '
+          import asyncio, edge_tts
+          VOICE = "fa-IR-DilaraNeural"
+          phrases = {
+              "janam": "جانم، در خدمتم",
+              "torch_on": "چراغ قوه روشن شد",
+              "torch_off": "چراغ قوه خاموش شد",
+              "selfie": "لبخند بزنید، الان عکس سلفی می‌گیرم",
+              "camera": "دوربین آماده است، الان عکس می‌گیرم",
+              "call_ans": "تماس وصل شد",
+              "call_end": "تماس قطع شد",
+              "speaker_on": "بلندگو روشن شد",
+              "calling": "در حال برقراری تماس هستم",
+              "not_found": "مخاطب مورد نظر پیدا نشد",
+              "contact_form": "فرم ذخیره مخاطب باز شد",
+              "blocked": "آخرین شماره تماس مسدود شد",
+              "incoming": "تماس ورودی دارید، جواب بدهم یا رد کنم؟",
+              "unknown": "متوجه نشدم، لطفاً دوباره بگویید",
+              "saat_alan": "ساعت الان",
+              "daghighe": "دقیقه است",
+              "emrooz": "امروز",
+              "ast": "است",
+              "d1": "یکشنبه", "d2": "دوشنبه", "d3": "سه‌شنبه",
+              "d4": "چهارشنبه", "d5": "پنج‌شنبه", "d6": "جمعه", "d7": "شنبه"
+          }
+          for i in range(24):
+              phrases[f"h{i}"] = f"{i} و"
+          for i in range(60):
+              phrases[f"m{i}"] = "صفر" if i == 0 else str(i)
+          async def main():
+              for k, text in phrases.items():
+                  await edge_tts.Communicate(text, VOICE).save(f"app/src/main/res/raw/{k}.mp3")
+          asyncio.run(main())
+          '
       - uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: '8.4'

@@ -11,8 +11,8 @@ android {
         applicationId "com.raha.assistant"
         minSdk 24
         targetSdk 34
-        versionCode 2
-        versionName "1.1"
+        versionCode 4
+        versionName "2.0"
         ndk {
             abiFilters 'armeabi-v7a', 'arm64-v8a'
         }
@@ -26,7 +26,7 @@ android {
         jvmTarget = '17'
     }
     aaptOptions {
-        noCompress "mdl", "fst", "dict", "conf", "int", "tree", "stats", "dubm", "ie", "mat", "graph", "words", "phones"
+        noCompress "mdl", "fst", "dict", "conf", "int", "tree", "stats", "dubm", "ie", "mat", "graph", "words", "phones", "onnx", "bin", "txt"
     }
 }
 

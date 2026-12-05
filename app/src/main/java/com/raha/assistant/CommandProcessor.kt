@@ -15,17 +15,19 @@ import android.provider.CallLog
 import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.telecom.TelecomManager
-import java.text.SimpleDateFormat
 import java.util.*
 
-class CommandProcessor(private val context: Context, private val onSpeak: (String) -> Unit) {
+class CommandProcessor(
+    private val context: Context,
+    private val onSpeakClips: (textLog: String, clips: List<String>) -> Unit
+) {
 
     fun process(rawText: String) {
         val cmd = normalizePersianDigits(rawText.replace("رها", "").trim())
         if (cmd.isEmpty()) return
 
         when {
-            // 1. پاسخ به تماس ورودی + روشن کردن بلندگو
+            // 1. پاسخ به تماس ورودی + بلندگو
             cmd.contains("جواب") || cmd.contains("پاسخ") || cmd.contains("وصل کن") -> {
                 answerCall()
             }
@@ -35,23 +37,23 @@ class CommandProcessor(private val context: Context, private val onSpeak: (Strin
                 endCall()
             }
 
-            // 3. روشن کردن بلندگو حین تماس
+            // 3. بلندگو
             cmd.contains("بلندگو") || cmd.contains("اسپیکر") || cmd.contains("آیفون") -> {
                 setSpeakerphone(true)
-                onSpeak("بلندگو روشن شد")
+                onSpeakClips("بلندگو روشن شد", listOf("speaker_on"))
             }
 
-            // 4. بلاک کردن آخرین تماس یا شماره
+            // 4. بلاک کردن شماره
             cmd.contains("بلاک") || cmd.contains("مسدود") -> {
                 blockLastNumber()
             }
 
-            // 5. ذخیره مخاطب جدید
+            // 5. ذخیره مخاطب
             cmd.contains("ذخیره") || cmd.contains("مخاطب") -> {
                 saveContactFromVoice(cmd)
             }
 
-            // 6. برقراری تماس با مخاطب یا شماره
+            // 6. تماس با مخاطب یا شماره
             cmd.contains("زنگ") || cmd.contains("تماس") -> {
                 makeCallFromVoice(cmd)
             }
@@ -68,30 +70,39 @@ class CommandProcessor(private val context: Context, private val onSpeak: (Strin
                 toggleFlash(false)
             }
 
-            // 9. گرفتن عکس سلفی واقعی
+            // 9. سلفی واقعی
             cmd.contains("سلفی") -> {
                 takePhoto(isFront = true)
             }
 
-            // 10. گرفتن عکس با دوربین اصلی
+            // 10. عکس با دوربین اصلی
             cmd.contains("عکس") || cmd.contains("دوربین") -> {
                 takePhoto(isFront = false)
             }
 
-            // 11. ساعت
+            // 11. ساعت با صدای واقعی دلارا
             cmd.contains("ساعت") || cmd.contains("زمان") || cmd.contains("چنده") -> {
-                val sdf = SimpleDateFormat("HH:mm", Locale.getDefault())
-                onSpeak("ساعت الان ${sdf.format(Date())} است")
+                val cal = Calendar.getInstance()
+                val h = cal.get(Calendar.HOUR_OF_DAY)
+                val m = cal.get(Calendar.MINUTE)
+                onSpeakClips(
+                    "ساعت الان $h و $m دقیقه است",
+                    listOf("saat_alan", "h$h", "m$m", "daghighe")
+                )
             }
 
-            // 12. تاریخ
+            // 12. روز هفته با صدای واقعی دلارا
             cmd.contains("تاریخ") || cmd.contains("امروز") || cmd.contains("چندمه") || cmd.contains("شنبه") -> {
-                val sdf = SimpleDateFormat("EEEE d MMMM", Locale("fa", "IR"))
-                onSpeak("امروز ${sdf.format(Date())} است")
+                val dow = Calendar.getInstance().get(Calendar.DAY_OF_WEEK) // 1=Sun .. 7=Sat
+                val dayNames = mapOf(1 to "یکشنبه", 2 to "دوشنبه", 3 to "سه‌شنبه", 4 to "چهارشنبه", 5 to "پنج‌شنبه", 6 to "جمعه", 7 to "شنبه")
+                onSpeakClips(
+                    "امروز ${dayNames[dow]} است",
+                    listOf("emrooz", "d$dow", "ast")
+                )
             }
 
             else -> {
-                onSpeak("متوجه نشدم، لطفاً دوباره بگویید")
+                onSpeakClips("متوجه نشدم، لطفاً دوباره بگویید", listOf("unknown"))
             }
         }
     }
@@ -102,11 +113,11 @@ class CommandProcessor(private val context: Context, private val onSpeak: (Strin
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val tm = context.getSystemService(Context.TELECOM_SERVICE) as TelecomManager
                 tm.acceptRingingCall()
-                onSpeak("تماس وصل شد")
+                onSpeakClips("تماس وصل شد", listOf("call_ans"))
                 Handler(Looper.getMainLooper()).postDelayed({ setSpeakerphone(true) }, 1200)
             }
         } catch (e: Exception) {
-            onSpeak("نتوانستم تماس را وصل کنم")
+            onSpeakClips("خطا در وصل تماس", listOf("unknown"))
         }
     }
 
@@ -116,10 +127,10 @@ class CommandProcessor(private val context: Context, private val onSpeak: (Strin
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val tm = context.getSystemService(Context.TELECOM_SERVICE) as TelecomManager
                 tm.endCall()
-                onSpeak("تماس قطع شد")
+                onSpeakClips("تماس قطع شد", listOf("call_end"))
             }
         } catch (e: Exception) {
-            onSpeak("نتوانستم تماس را قطع کنم")
+            onSpeakClips("خطا در قطع تماس", listOf("unknown"))
         }
     }
 
@@ -136,7 +147,7 @@ class CommandProcessor(private val context: Context, private val onSpeak: (Strin
         val digits = cmd.filter { it.isDigit() }
         if (digits.length >= 4) {
             startCallIntent(digits)
-            onSpeak("در حال تماس با شماره $digits")
+            onSpeakClips("در حال تماس با $digits", listOf("calling"))
             return
         }
         val name = cmd.replace("زنگ بزن به", "")
@@ -147,16 +158,16 @@ class CommandProcessor(private val context: Context, private val onSpeak: (Strin
             .trim()
 
         if (name.isEmpty()) {
-            onSpeak("نام مخاطب یا شماره را بگویید")
+            onSpeakClips("نام مخاطب را بگویید", listOf("unknown"))
             return
         }
 
         val number = findContactNumber(name)
         if (number != null) {
             startCallIntent(number)
-            onSpeak("در حال تماس با $name")
+            onSpeakClips("در حال تماس با $name", listOf("calling"))
         } else {
-            onSpeak("مخاطبی به نام $name پیدا نشد")
+            onSpeakClips("مخاطبی به نام $name پیدا نشد", listOf("not_found"))
         }
     }
 
@@ -200,7 +211,7 @@ class CommandProcessor(private val context: Context, private val onSpeak: (Strin
             if (number.isNotEmpty()) putExtra(ContactsContract.Intents.Insert.PHONE, number)
         }
         context.startActivity(intent)
-        onSpeak("فرم ذخیره مخاطب ${if (name.isNotEmpty()) name else ""} باز شد")
+        onSpeakClips("فرم ذخیره مخاطب باز شد", listOf("contact_form"))
     }
 
     @SuppressLint("MissingPermission")
@@ -218,12 +229,12 @@ class CommandProcessor(private val context: Context, private val onSpeak: (Strin
                     put(BlockedNumberContract.BlockedNumbers.COLUMN_ORIGINAL_NUMBER, lastNum)
                 }
                 context.contentResolver.insert(BlockedNumberContract.BlockedNumbers.CONTENT_URI, values)
-                onSpeak("آخرین شماره تماس مسدود شد")
+                onSpeakClips("آخرین شماره مسدود شد", listOf("blocked"))
             } else {
-                onSpeak("شماره‌ای برای مسدود کردن پیدا نشد")
+                onSpeakClips("شماره‌ای پیدا نشد", listOf("not_found"))
             }
         } catch (e: Exception) {
-            onSpeak("برای مسدود کردن، رها را به عنوان برنامه تماس پیش‌فرض تنظیم کنید")
+            onSpeakClips("خطا در مسدودسازی", listOf("unknown"))
         }
     }
 
@@ -231,9 +242,12 @@ class CommandProcessor(private val context: Context, private val onSpeak: (Strin
         try {
             val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
             cm.setTorchMode(cm.cameraIdList[0], enable)
-            onSpeak(if (enable) "چراغ قوه روشن شد" else "چراغ قوه خاموش شد")
+            onSpeakClips(
+                if (enable) "چراغ قوه روشن شد" else "چراغ قوه خاموش شد",
+                listOf(if (enable) "torch_on" else "torch_off")
+            )
         } catch (e: Exception) {
-            onSpeak("خطا در دسترسی به چراغ قوه")
+            onSpeakClips("خطا در چراغ قوه", listOf("unknown"))
         }
     }
 
@@ -248,14 +262,13 @@ class CommandProcessor(private val context: Context, private val onSpeak: (Strin
                 }
             }
             context.startActivity(intent)
-            if (RahaAccessibilityService.instance != null) {
-                onSpeak(if (isFront) "لبخند بزنید، الان سلفی می‌گیرم" else "الان عکس می‌گیرم")
-                RahaAccessibilityService.instance?.clickShutterButton()
-            } else {
-                onSpeak("دوربین باز شد. برای عکس گرفتن خودکار، سرویس کمکی رها را در تنظیمات دسترسی‌پذیری فعال کنید")
-            }
+            onSpeakClips(
+                if (isFront) "لبخند بزنید، الان سلفی می‌گیرم" else "الان عکس می‌گیرم",
+                listOf(if (isFront) "selfie" else "camera")
+            )
+            RahaAccessibilityService.instance?.clickShutterButton()
         } catch (e: Exception) {
-            onSpeak("نتوانستم دوربین را باز کنم")
+            onSpeakClips("خطا در باز کردن دوربین", listOf("unknown"))
         }
     }
 
