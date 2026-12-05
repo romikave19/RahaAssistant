@@ -3,6 +3,8 @@ on:
   push:
     branches: [ main ]
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -23,7 +25,9 @@ jobs:
         with:
           gradle-version: '8.4'
       - run: gradle assembleDebug
-      - uses: actions/upload-artifact@v4
+      - name: Upload to Release
+        uses: softprops/action-gh-release@v2
         with:
-          name: RahaAssistant-Phase1
-          path: app/build/outputs/apk/debug/app-debug.apk
+          tag_name: latest-build
+          name: Raha Assistant Latest APK
+          files: app/build/outputs/apk/debug/app-debug.apk
