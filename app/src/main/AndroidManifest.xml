@@ -20,7 +20,7 @@
         android:allowBackup="true"
         android:label="دستیار صوتی رها"
         android:supportsRtl="true"
-        android:theme="@style/Theme.MaterialComponents.DayNight.DarkActionBar">
+        android:icon="@drawable/raha_avatar" android:roundIcon="@drawable/raha_avatar" android:theme="@style/Theme.MaterialComponents.DayNight.DarkActionBar">
 
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
